@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>جرّب العدسة بكاميرا جوالك</title>
+<style>
+  :root { --accent:#f5a623; --bg:#0b0b0c; --fg:#f2f2f2; --muted:#9a9a9f; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+    font-family: -apple-system, "SF Arabic", "Segoe UI", Tahoma, sans-serif; overflow:hidden; }
+  #stage { position:fixed; inset:0; overflow:hidden; background:#000; }
+  video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover;
+    transform-origin:center center; transition:transform .08s linear; }
+  #frame { position:absolute; inset:0; pointer-events:none; }
+  #frame .grid { position:absolute; inset:0;
+    background:
+      linear-gradient(to right, transparent 33.1%, rgba(255,255,255,.25) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,255,255,.25) 66.7%, transparent 66.9%),
+      linear-gradient(to bottom, transparent 33.1%, rgba(255,255,255,.25) 33.3%, transparent 33.5%, transparent 66.5%, rgba(255,255,255,.25) 66.7%, transparent 66.9%); }
+  #frame .vignette { position:absolute; inset:0;
+    background: radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,var(--vig,.25)) 100%); }
+  #hud { position:absolute; top:max(14px, env(safe-area-inset-top)); left:0; right:0;
+    display:flex; justify-content:center; gap:8px; pointer-events:none; }
+  .pill { background:rgba(0,0,0,.55); backdrop-filter:blur(8px); padding:6px 12px; border-radius:20px;
+    font-size:14px; font-variant-numeric:tabular-nums; }
+  .pill b { color:var(--accent); font-size:18px; }
+  #lensName { position:absolute; top:calc(max(14px, env(safe-area-inset-top)) + 42px); width:100%;
+    text-align:center; font-size:12px; color:#ddd; text-shadow:0 1px 3px #000; }
+  #controls { position:absolute; left:0; right:0; bottom:0; padding:14px 16px calc(110px + env(safe-area-inset-bottom));
+    background:linear-gradient(to top, rgba(0,0,0,.85), rgba(0,0,0,0)); }
+  .presets { display:flex; justify-content:center; gap:10px; margin-bottom:12px; }
+  .presets button { background:rgba(255,255,255,.12); color:var(--fg); border:0; border-radius:50%;
+    width:52px; height:52px; font-size:14px; font-weight:600; }
+  .presets button.on { background:var(--accent); color:#000; }
+  .ring { direction:ltr; display:flex; align-items:center; gap:10px; }
+  .ring span { font-size:12px; color:var(--muted); width:34px; text-align:center; }
+  input[type=range] { flex:1; accent-color:var(--accent); height:34px; }
+  .row { display:flex; justify-content:space-between; align-items:center; margin-top:10px; gap:10px; }
+  .row select, .row button { background:rgba(255,255,255,.12); color:var(--fg); border:0; border-radius:12px;
+    padding:10px 12px; font-size:14px; font-family:inherit; }
+  #shoot { width:64px; height:64px; border-radius:50%; background:#fff; border:4px solid rgba(255,255,255,.4);
+    background-clip:padding-box; padding:0; }
+  #start { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    text-align:center; padding:28px; gap:14px; background:var(--bg); z-index:10; }
+  #start h1 { margin:0; font-size:24px; }
+  #start p { margin:0; color:var(--muted); line-height:1.7; max-width:420px; }
+  #start select { font-size:16px; padding:12px; border-radius:12px; border:1px solid #333; background:#18181a; color:var(--fg); width:100%; max-width:320px; }
+  #start button { background:var(--accent); color:#000; border:0; border-radius:14px; padding:14px 28px;
+    font-size:18px; font-weight:700; font-family:inherit; }
+  #err { color:#ff6b6b; }
+  #shot { position:fixed; inset:0; background:rgba(0,0,0,.92); display:none; flex-direction:column;
+    align-items:center; justify-content:center; gap:12px; z-index:20; padding:20px; }
+  #shot img { max-width:100%; max-height:70vh; border-radius:8px; }
+  #shot .meta { color:var(--muted); font-size:13px; }
+  #shot a, #shot button { background:var(--accent); color:#000; text-decoration:none; border:0; border-radius:12px;
+    padding:10px 20px; font-weight:700; font-family:inherit; font-size:15px; }
+  #shot button { background:#333; color:#fff; }
+  #note { font-size:11px; color:var(--muted); text-align:center; margin-top:8px; }
+</style>
+</head>
+<body>
+
+<div id="start">
+  <h1>جرّب العدسة قبل ما تستأجرها</h1>
+  <p>افتح كاميرا جوالك ووجّهها على أي منظر (بحر، شارع، مبنى…) وحرّك الزوم تشوف كيف تطلع اللقطة بالعدسة على كاميرا Full Frame.</p>
+  <select id="lensPick"></select>
+  <button id="go">افتح الكاميرا</button>
+  <p id="err"></p>
+</div>
+
+<div id="stage">
+  <video id="v" playsinline autoplay muted></video>
+  <div id="frame"><div class="vignette"></div><div class="grid"></div></div>
+  <div id="hud" dir="ltr">
+    <div class="pill"><b id="fl">24</b> mm</div>
+    <div class="pill" id="fovPill">FOV 84°</div>
+  </div>
+  <div id="lensName"></div>
+
+  <div id="controls">
+    <div class="presets" id="presets"></div>
+    <div class="ring">
+      <span id="minL">24</span>
+      <input type="range" id="zoom" min="0" max="1000" value="0">
+      <span id="maxL">70</span>
+    </div>
+    <div class="row">
+      <select id="lensSwitch"></select>
+      <button id="shoot" aria-label="التقاط"></button>
+      <button id="gridBtn">الشبكة</button>
+    </div>
+    <div id="note"></div>
+  </div>
+</div>
+
+<div id="shot">
+  <img id="shotImg" alt="">
+  <div class="meta" id="shotMeta"></div>
+  <a id="dl" download="lens-test.jpg">حفظ الصورة</a>
+  <button id="closeShot">رجوع</button>
+</div>
+
+<script>
+// العدسات: عدّلها حسب المعدات اللي عندك
+const LENSES = [
+  { id:"2470gm2", name:"Sony FE 24-70mm f/2.8 GM II", min:24, max:70, presets:[24,35,50,70] },
+  { id:"1635gm",  name:"Sony FE 16-35mm f/2.8 GM",    min:16, max:35, presets:[16,20,24,35] },
+  { id:"70200gm2",name:"Sony FE 70-200mm f/2.8 GM II",min:70, max:200,presets:[70,100,135,200] },
+  { id:"50gm",    name:"Sony FE 50mm f/1.2 GM",       min:50, max:50, presets:[50] },
+  { id:"85gm2",   name:"Sony FE 85mm f/1.4 GM II",    min:85, max:85, presets:[85] },
+];
+
+// البعد البؤري المكافئ لكاميرا الجوال الرئيسية (أغلب الجوالات 24–26mm)
+const PHONE_EQ = 24;
+const SENSOR_DIAG = Math.hypot(36,24); // Full Frame
+
+const $ = id => document.getElementById(id);
+const v = $("v");
+let lens = LENSES[0], focal = lens.min, track = null, hwZoom = null;
+
+for (const sel of [$("lensPick"), $("lensSwitch")])
+  LENSES.forEach(l => sel.add(new Option(l.name, l.id)));
+
+function setLens(id) {
+  lens = LENSES.find(l => l.id === id);
+  $("lensPick").value = $("lensSwitch").value = id;
+  $("lensName").textContent = lens.name;
+  $("minL").textContent = lens.min; $("maxL").textContent = lens.max;
+  $("zoom").disabled = lens.min === lens.max;
+  $("presets").innerHTML = "";
+  lens.presets.forEach(p => {
+    const b = document.createElement("button");
+    b.textContent = p; b.onclick = () => setFocal(p);
+    $("presets").appendChild(b);
+  });
+  setFocal(lens.min);
+}
+
+// السلايدر لوغاريتمي عشان يحس مثل حلقة الزوم الحقيقية
+function sliderToFocal(s) { return lens.min * Math.pow(lens.max/lens.min, s/1000); }
+function focalToSlider(f) { return lens.max===lens.min ? 0 : 1000*Math.log(f/lens.min)/Math.log(lens.max/lens.min); }
+
+function setFocal(f) {
+  focal = Math.max(lens.min, Math.min(lens.max, f));
+  $("zoom").value = focalToSlider(focal);
+  $("fl").textContent = Math.round(focal);
+  const fov = 2*Math.atan(SENSOR_DIAG/(2*focal))*180/Math.PI;
+  $("fovPill").textContent = "FOV " + Math.round(fov) + "°";
+  document.querySelectorAll("#presets button").forEach(b => b.classList.toggle("on", +b.textContent === Math.round(focal)));
+  applyZoom();
+}
+
+function applyZoom() {
+  let factor = focal / PHONE_EQ;
+  let note = "";
+  if (factor < 1) {
+    // أوسع من كاميرا الجوال: نحاول الكاميرا الواسعة لو متاحة
+    note = "البعد " + Math.round(focal) + "mm أوسع من كاميرا جوالك؛ اللي تشوفه أضيق شوي من الحقيقة.";
+  }
+  factor = Math.max(1, factor);
+  // زوم الهاردوير (أوضح) لو الجوال يدعمه، وإلا زوم رقمي
+  if (hwZoom) {
+    const z = Math.min(hwZoom.max, Math.max(hwZoom.min, factor));
+    track.applyConstraints({ advanced:[{ zoom:z }] }).catch(()=>{});
+    v.style.transform = "scale(" + (factor / z) + ")";
+  } else {
+    v.style.transform = "scale(" + factor + ")";
+  }
+  document.documentElement.style.setProperty("--vig", (0.15 + 0.2*Math.min(1, (factor-1)/3)).toFixed(2));
+  $("note").textContent = note || "محاكاة تقريبية لمجال الرؤية على كاميرا Full Frame";
+}
+
+async function start() {
+  $("err").textContent = "";
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video:{ facingMode:{ ideal:"environment" }, width:{ ideal:3840 }, height:{ ideal:2160 } }, audio:false });
+    v.srcObject = stream;
+    track = stream.getVideoTracks()[0];
+    const caps = track.getCapabilities ? track.getCapabilities() : {};
+    if (caps.zoom) hwZoom = { min:caps.zoom.min, max:caps.zoom.max };
+    $("start").style.display = "none";
+    setLens($("lensPick").value);
+  } catch (e) {
+    $("err").textContent = "ما قدرنا نفتح الكاميرا. تأكد إنك سمحت للموقع يستخدم الكاميرا، وإن الرابط يبدأ بـ https.";
+  }
+}
+
+$("go").onclick = start;
+$("lensSwitch").onchange = e => setLens(e.target.value);
+$("zoom").oninput = e => setFocal(sliderToFocal(+e.target.value));
+$("gridBtn").onclick = () => { const g = document.querySelector("#frame .grid"); g.style.display = g.style.display==="none" ? "" : "none"; };
+
+// قرص الأصابع للزوم
+let pinch = null;
+$("stage").addEventListener("touchstart", e => {
+  if (e.touches.length === 2) pinch = { d: dist(e.touches), f: focal };
+}, { passive:true });
+$("stage").addEventListener("touchmove", e => {
+  if (pinch && e.touches.length === 2) setFocal(pinch.f * dist(e.touches) / pinch.d);
+}, { passive:true });
+$("stage").addEventListener("touchend", () => pinch = null);
+function dist(t) { return Math.hypot(t[0].clientX-t[1].clientX, t[0].clientY-t[1].clientY); }
+
+// التقاط صورة بنفس التأطير
+$("shoot").onclick = () => {
+  const vw = v.videoWidth, vh = v.videoHeight; if (!vw) return;
+  const sw = innerWidth, sh = innerHeight;
+  const cover = Math.max(sw/vw, sh/vh);
+  const scale = parseFloat((v.style.transform.match(/[\d.]+/)||[1])[0]);
+  const cw = sw/(cover*scale), ch = sh/(cover*scale);
+  const c = document.createElement("canvas");
+  const out = Math.min(1, 2000/Math.max(cw,ch));
+  c.width = Math.round(cw*out*2) || cw; c.height = Math.round(ch*out*2) || ch;
+  c.getContext("2d").drawImage(v, (vw-cw)/2, (vh-ch)/2, cw, ch, 0, 0, c.width, c.height);
+  const url = c.toDataURL("image/jpeg", .92);
+  $("shotImg").src = url; $("dl").href = url;
+  $("shotMeta").textContent = lens.name + " — " + Math.round(focal) + "mm";
+  $("shot").style.display = "flex";
+};
+$("closeShot").onclick = () => $("shot").style.display = "none";
+
+// يقبل ?lens=2470gm2 في الرابط عشان تحطه في صفحة كل عدسة
+const q = new URLSearchParams(location.search).get("lens");
+if (q && LENSES.some(l => l.id === q)) $("lensPick").value = q;
+</script>
+</body>
+</html>
